@@ -103,6 +103,7 @@ export default function QuizPractice() {
         total,
         criticEvaluated: saved.critic_evaluated,
         criticNotes: saved.critic_notes,
+        agentFeedback: saved.agent_feedback || null,
       });
       const updatedHistory = await studyService.getQuizAttempts().catch(() => history);
       if (Array.isArray(updatedHistory)) setHistory(updatedHistory);
@@ -297,6 +298,57 @@ export default function QuizPractice() {
                 <p className="text-xs text-indigo-900">
                   <span className="font-semibold">Critic Agent Feedback:</span> {result.criticNotes}
                 </p>
+              )}
+              {result.agentFeedback && (
+                <div className="pt-2 mt-2 border-t border-indigo-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-indigo-950">
+                  {result.agentFeedback.critic?.feedback && (
+                    <div className="bg-white/80 rounded-xl p-3 border border-indigo-100">
+                      <span className="font-semibold text-indigo-700 block mb-0.5">Critic Diagnosis</span>
+                      {result.agentFeedback.critic.feedback}
+                    </div>
+                  )}
+                  {result.agentFeedback.retention && (
+                    <div className="bg-white/80 rounded-xl p-3 border border-indigo-100">
+                      <span className="font-semibold text-indigo-700 block mb-0.5">Retention &amp; Urgency</span>
+                      {result.agentFeedback.retention.estimated_retention != null
+                        ? `${result.agentFeedback.retention.estimated_retention}% estimated retention`
+                        : 'Retention calibrated'}
+                      {result.agentFeedback.retention.revision_urgency && ` · Urgency: ${result.agentFeedback.retention.revision_urgency}`}
+                    </div>
+                  )}
+                  {result.agentFeedback.performance && (
+                    <div className="bg-white/80 rounded-xl p-3 border border-indigo-100">
+                      <span className="font-semibold text-indigo-700 block mb-0.5">Performance Analysis</span>
+                      {result.agentFeedback.performance.strengths_count} strong topics · {result.agentFeedback.performance.weak_topics_count} weak topics
+                    </div>
+                  )}
+                  {result.agentFeedback.adaptive_scheduler?.message && (
+                    <div className="bg-white/80 rounded-xl p-3 border border-indigo-100">
+                      <span className="font-semibold text-indigo-700 block mb-0.5">Adaptive Scheduler</span>
+                      {result.agentFeedback.adaptive_scheduler.message}
+                    </div>
+                  )}
+                  {result.agentFeedback.learning?.next_steps?.length > 0 && (
+                    <div className="sm:col-span-2 bg-white/80 rounded-xl p-3 border border-indigo-100">
+                      <span className="font-semibold text-indigo-700 block mb-1">Recommended Next Steps</span>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {result.agentFeedback.learning.next_steps.map((step, i) => (
+                          <li key={i}>{step.title}{step.priority ? ` (${step.priority})` : ''}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {result.agentFeedback.problem_generator?.targeted_questions?.length > 0 && (
+                    <div className="sm:col-span-2 bg-white/80 rounded-xl p-3 border border-indigo-100">
+                      <span className="font-semibold text-indigo-700 block mb-1">Targeted Practice Probes</span>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {result.agentFeedback.problem_generator.targeted_questions.map((q, i) => (
+                          <li key={i}>{q.question}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}

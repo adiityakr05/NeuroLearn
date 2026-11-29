@@ -32,7 +32,12 @@ def get_replan_status(user_id: str) -> Dict[str, Any]:
     )
 
 
-def trigger_background_replan(user_id: str, trigger_reason: str = "learning_event") -> None:
+def trigger_background_replan(
+    user_id: str,
+    trigger_reason: str = "learning_event",
+    workflow_id: Optional[str] = None,
+    parent_execution_id: Optional[str] = None,
+) -> None:
     """
     Executes adaptive replanning in a background task with per-user pending-trigger
     coalescing so concurrent events are never silently discarded and never run in parallel
@@ -88,6 +93,8 @@ def trigger_background_replan(user_id: str, trigger_reason: str = "learning_even
                     agent_name="AdaptiveScheduler",
                     trigger_type=reason_summary,
                     status="completed",
+                    workflow_id=workflow_id,
+                    parent_execution_id=parent_execution_id,
                     duration_ms=duration_ms,
                     input_summary=f"horizon_days=7, coalesced={coalesced_count}",
                     output_summary=f"generated_count={gen_count}",

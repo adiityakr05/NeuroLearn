@@ -127,6 +127,7 @@ def start_study_session(
 )
 def complete_study_session(
     session_id: str,
+    background_tasks: BackgroundTasks,
     complete_req: Optional[StudySessionCompleteRequest] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -138,9 +139,26 @@ def complete_study_session(
     """
     actual_dur = complete_req.actual_duration_minutes if complete_req else None
     completed_at = complete_req.completed_at if complete_req else None
-    return activity_service.complete_study_session(
+    res = activity_service.complete_study_session(
         db, session_id, current_user.id, actual_duration_minutes=actual_dur, completed_at=completed_at
     )
+    from app.services.orchestration_workflow import run_session_completion_workflow
+    from app.services.auto_scheduler import trigger_background_replan
+    topic_id = res.get("topic_id") if isinstance(res, dict) else getattr(res, "topic_id", None)
+    workflow_id, activity_exec_id = run_session_completion_workflow(
+        db=db,
+        user_id=current_user.id,
+        session_id=session_id,
+        topic_id=topic_id,
+    )
+    background_tasks.add_task(
+        trigger_background_replan,
+        current_user.id,
+        "study_session_completed",
+        workflow_id,
+        activity_exec_id,
+    )
+    return res
 
 
 @router.post(

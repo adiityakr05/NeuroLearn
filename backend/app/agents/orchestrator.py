@@ -16,7 +16,9 @@ Features:
 """
 
 import time
+import uuid
 import logging
+from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 
 from sqlalchemy.orm import Session
@@ -79,12 +81,19 @@ class AIOrchestrator:
         max_recommendations: int = 5,
         target_topic_ids: Optional[List[str]] = None,
         unevaluated_quizzes_only: bool = True,
+        workflow_id: Optional[str] = None,
+        trigger_type: Optional[str] = None,
+        parent_execution_id: Optional[str] = None,
+        record_executions: bool = True,
         **kwargs,
     ) -> OrchestratorResult:
         """
         Executes orchestrated pipeline with per-agent safety and isolated fallback handling.
         """
         start_time = time.perf_counter()
+        orch_started_at = datetime.now(timezone.utc)
+        effective_workflow_id = workflow_id or str(uuid.uuid4())
+        effective_trigger = trigger_type or f"orchestrator_{mode.value if isinstance(mode, ExecutionMode) else str(mode)}"
         executed_agents: List[str] = []
         failed_agents: List[str] = []
         warnings: List[str] = []
@@ -117,15 +126,68 @@ class AIOrchestrator:
                 )
 
         effective_user_id = context.student.user_id
+        orch_exec_id = str(uuid.uuid4()) if (db is not None and record_executions) else None
+
+        def _record(
+            agent_name: str,
+            status: str,
+            started_at: datetime,
+            duration_ms: float,
+            input_summary: Optional[str] = None,
+            output_summary: Optional[str] = None,
+            error_category: Optional[str] = None,
+            exec_parent_id: Optional[str] = orch_exec_id,
+        ) -> None:
+            if db is None or not record_executions:
+                return
+            from app.services.agent_monitor_service import agent_monitor_service
+            agent_monitor_service.record_execution(
+                db=db,
+                user_id=effective_user_id,
+                agent_name=agent_name,
+                trigger_type=effective_trigger,
+                status=status,
+                duration_ms=duration_ms,
+                input_summary=input_summary,
+                output_summary=output_summary,
+                error_category=error_category,
+                workflow_id=effective_workflow_id,
+                parent_execution_id=exec_parent_id,
+                started_at=started_at,
+                completed_at=datetime.now(timezone.utc),
+            )
 
         # 2. Compute topic retention states via ML Retention Engine
         topic_states: Dict[str, Dict[str, Any]] = {}
-        for topic in context.topics:
-            state = retention_model.predict_topic_state(
-                elapsed_days=topic.elapsed_days,
-                decay_lambda=topic.decay_rate_lambda,
+        ret_start_dt = datetime.now(timezone.utc)
+        ret_t0 = time.perf_counter()
+        try:
+            for topic in context.topics:
+                state = retention_model.predict_topic_state(
+                    elapsed_days=topic.elapsed_days,
+                    decay_lambda=topic.decay_rate_lambda,
+                )
+                topic_states[topic.id] = state
+            _record(
+                "RetentionModel",
+                "completed",
+                ret_start_dt,
+                (time.perf_counter() - ret_t0) * 1000.0,
+                input_summary=f"topics={len(context.topics)}",
+                output_summary=f"evaluated={len(topic_states)}",
             )
-            topic_states[topic.id] = state
+        except Exception as e:
+            self.logger.error("RetentionModel execution failed: %s", str(e), exc_info=True)
+            failed_agents.append("RetentionModel")
+            warnings.append(f"RetentionModel failed: {str(e)}")
+            _record(
+                "RetentionModel",
+                "failed",
+                ret_start_dt,
+                (time.perf_counter() - ret_t0) * 1000.0,
+                input_summary=f"topics={len(context.topics)}",
+                error_category=e.__class__.__name__,
+            )
 
         critic_evaluations: List[CriticEvaluationResult] = []
         learning_trajectories = []
@@ -134,6 +196,8 @@ class AIOrchestrator:
 
         # 3. Execution: Critic Agent
         if mode in [ExecutionMode.FULL, ExecutionMode.QUIZ_EVALUATION]:
+            t_dt = datetime.now(timezone.utc)
+            t0 = time.perf_counter()
             try:
                 critic_evaluations = self.critic.run(
                     context, unevaluated_only=unevaluated_quizzes_only
@@ -143,45 +207,115 @@ class AIOrchestrator:
                 for eval_res in critic_evaluations:
                     if eval_res.recommendation_candidate:
                         raw_candidates.append(eval_res.recommendation_candidate)
+                _record(
+                    "CriticAgent",
+                    "completed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"unevaluated_only={unevaluated_quizzes_only}",
+                    output_summary=f"evaluations={len(critic_evaluations)}",
+                )
             except Exception as e:
                 self.logger.error("CriticAgent execution failed: %s", str(e), exc_info=True)
                 failed_agents.append(self.critic.name)
                 warnings.append(f"CriticAgent failed: {str(e)}")
+                _record(
+                    "CriticAgent",
+                    "failed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"unevaluated_only={unevaluated_quizzes_only}",
+                    error_category=e.__class__.__name__,
+                )
 
         # 4. Execution: Learning Agent
         if mode in [ExecutionMode.FULL, ExecutionMode.RECOMMENDATION]:
+            t_dt = datetime.now(timezone.utc)
+            t0 = time.perf_counter()
             try:
                 learn_res = self.learning.run(context, max_recommendations=max_recommendations)
                 executed_agents.append(self.learning.name)
                 learning_trajectories = learn_res.trajectories
                 raw_candidates.extend(learn_res.recommendation_candidates)
+                _record(
+                    "LearningAgent",
+                    "completed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"topics={len(context.topics)}, max_recs={max_recommendations}",
+                    output_summary=f"trajectories={len(learning_trajectories)}, candidates={len(learn_res.recommendation_candidates)}",
+                )
             except Exception as e:
                 self.logger.error("LearningAgent execution failed: %s", str(e), exc_info=True)
                 failed_agents.append(self.learning.name)
                 warnings.append(f"LearningAgent failed: {str(e)}")
+                _record(
+                    "LearningAgent",
+                    "failed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"topics={len(context.topics)}",
+                    error_category=e.__class__.__name__,
+                )
 
         # 5. Execution: Problem Generator
         if mode in [ExecutionMode.FULL, ExecutionMode.DIAGNOSTIC]:
+            t_dt = datetime.now(timezone.utc)
+            t0 = time.perf_counter()
             try:
                 prob_res = self.problem_gen.run(context, target_topic_ids=target_topic_ids)
                 executed_agents.append(self.problem_gen.name)
                 diagnostic_probes = prob_res.probes
                 raw_candidates.extend(prob_res.recommendation_candidates)
+                _record(
+                    "ProblemGenerator",
+                    "completed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"target_topics={len(target_topic_ids) if target_topic_ids else 0}",
+                    output_summary=f"probes={len(diagnostic_probes)}",
+                )
             except Exception as e:
                 self.logger.error("ProblemGenerator execution failed: %s", str(e), exc_info=True)
                 failed_agents.append(self.problem_gen.name)
                 warnings.append(f"ProblemGenerator failed: {str(e)}")
+                _record(
+                    "ProblemGenerator",
+                    "failed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"target_topics={len(target_topic_ids) if target_topic_ids else 0}",
+                    error_category=e.__class__.__name__,
+                )
 
         # 6. Execution: Performance Agent
         if mode in [ExecutionMode.FULL, ExecutionMode.RECOMMENDATION]:
+            t_dt = datetime.now(timezone.utc)
+            t0 = time.perf_counter()
             try:
                 perf_recs = self.performance.run(context, max_recommendations=max_recommendations)
                 executed_agents.append(self.performance.name)
                 raw_candidates.extend(perf_recs)
+                _record(
+                    "PerformanceAgent",
+                    "completed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"topics={len(context.topics)}, max_recs={max_recommendations}",
+                    output_summary=f"recommendations={len(perf_recs)}",
+                )
             except Exception as e:
                 self.logger.error("PerformanceAgent execution failed: %s", str(e), exc_info=True)
                 failed_agents.append(self.performance.name)
                 warnings.append(f"PerformanceAgent failed: {str(e)}")
+                _record(
+                    "PerformanceAgent",
+                    "failed",
+                    t_dt,
+                    (time.perf_counter() - t0) * 1000.0,
+                    input_summary=f"topics={len(context.topics)}",
+                    error_category=e.__class__.__name__,
+                )
 
         # 7. Merge, Deduplicate, Resolve Conflicts, and Cap Recommendations
         final_recommendations = self.coordinate_recommendations(
@@ -191,6 +325,16 @@ class AIOrchestrator:
         )
 
         duration_ms = (time.perf_counter() - start_time) * 1000.0
+
+        _record(
+            "AIOrchestrator",
+            "completed" if not failed_agents else "completed",
+            orch_started_at,
+            duration_ms,
+            input_summary=f"mode={mode.value}, topics={len(context.topics)}",
+            output_summary=f"executed={len(executed_agents)}, failed={len(failed_agents)}, recs={len(final_recommendations)}",
+            exec_parent_id=parent_execution_id,
+        )
 
         metadata = OrchestratorExecutionMetadata(
             user_id=effective_user_id,

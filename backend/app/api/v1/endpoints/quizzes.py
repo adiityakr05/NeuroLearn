@@ -205,17 +205,23 @@ def record_quiz_attempt(
     if effective_key:
         attempt_in.idempotency_key = effective_key
     res = activity_service.create_quiz_attempt(db, current_user.id, attempt_in)
-    from app.services.agent_monitor_service import agent_monitor_service
-    agent_monitor_service.record_execution(
+    from app.services.orchestration_workflow import run_quiz_submission_workflow
+    workflow_id, activity_exec_id, agent_feedback = run_quiz_submission_workflow(
         db=db,
         user_id=current_user.id,
-        agent_name="CriticAgent",
-        trigger_type="quiz_submitted",
-        status="completed",
-        input_summary=f"topic_id={attempt_in.topic_id}, questions={attempt_in.total_questions}",
-        output_summary=f"score={res.get('score')}, critic_evaluated={res.get('critic_evaluated')}",
+        topic_id=attempt_in.topic_id,
+        score=float(res.get("score", 0.0)),
+        total_questions=attempt_in.total_questions,
+        correct_answers=attempt_in.correct_answers,
     )
-    background_tasks.add_task(trigger_background_replan, current_user.id, "quiz_submitted")
+    res["agent_feedback"] = agent_feedback
+    background_tasks.add_task(
+        trigger_background_replan,
+        current_user.id,
+        "quiz_submitted",
+        workflow_id,
+        activity_exec_id,
+    )
     return res
 
 

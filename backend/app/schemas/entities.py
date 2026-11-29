@@ -239,6 +239,7 @@ class QuizAttemptResponse(BaseModel):
     critic_notes: Optional[str] = None
     idempotency_key: Optional[str] = None
     created_at: datetime
+    agent_feedback: Optional[Dict[str, Any]] = None
 
     model_config = ConfigDict(from_attributes=True)
 
