@@ -31,6 +31,10 @@ export default function StudyPlanner() {
   const [subjects, setSubjects] = useState([]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
+  const [autoScheduling, setAutoScheduling] = useState(false);
+  const [schedulerPaused, setSchedulerPaused] = useState(false);
+  const [schedulerMsg, setSchedulerMsg] = useState(null);
+  const [replanStatus, setReplanStatus] = useState(null);
   const [newSession, setNewSession] = useState({
     subjectId: '',
     topicId: '',
@@ -72,16 +76,20 @@ export default function StudyPlanner() {
     try {
       setLoading(true);
       setError(null);
-      const [dayPlan, allWeek, srQueue, subs] = await Promise.all([
+      const [dayPlan, allWeek, srQueue, subs, prefs, rStatus] = await Promise.all([
         studyService.getStudyPlan(selectedDate),
         studyService.getWeekPlan(),
         studyService.getSpacedRepetitions(),
         studyService.getSubjects().catch(() => []),
+        studyService.getSchedulerPreferences().catch(() => null),
+        studyService.getReplanStatus().catch(() => null),
       ]);
       setPlanData(dayPlan);
       setWeekSessions(allWeek);
       setSpacedRepetitions(srQueue);
       setSubjects(Array.isArray(subs) ? subs : []);
+      if (prefs) setSchedulerPaused(Boolean(prefs.paused));
+      if (rStatus) setReplanStatus(rStatus);
     } catch (err) {
       setError(err.message || 'Failed to load study plan');
     } finally {
@@ -92,6 +100,22 @@ export default function StudyPlanner() {
   useEffect(() => {
     loadPlannerData();
   }, [selectedDate]);
+
+  useEffect(() => {
+    if (replanStatus?.status !== 'running') return;
+    const timer = setInterval(async () => {
+      try {
+        const st = await studyService.getReplanStatus();
+        setReplanStatus(st);
+        if (st?.status === 'completed') {
+          await loadPlannerData();
+        }
+      } catch {
+        // Non-blocking
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [replanStatus?.status]);
 
   // Navigate between days
   const handlePrevDay = () => {
@@ -106,6 +130,28 @@ export default function StudyPlanner() {
     if (currentIndex >= 0 && currentIndex < weekDates.length - 1) {
       setSelectedDate(weekDates[currentIndex + 1].date);
     }
+  };
+
+  const handleGenerateAutoPlan = async (refresh = false) => {
+    try {
+      setAutoScheduling(true);
+      setSchedulerMsg(null);
+      const res = refresh
+        ? await studyService.refreshAutoStudyPlan(7)
+        : await studyService.generateAutoStudyPlan(7);
+      setSchedulerMsg(res?.message || 'Study plan updated.');
+      await loadPlannerData();
+    } catch (err) {
+      setSchedulerMsg(err.message || 'Failed to run automatic scheduler');
+    } finally {
+      setAutoScheduling(false);
+    }
+  };
+
+  const handleToggleSchedulerPause = async () => {
+    const next = !schedulerPaused;
+    await studyService.updateSchedulerPreferences({ paused: next }).catch(() => {});
+    setSchedulerPaused(next);
   };
 
   const handleOpenCreateModal = () => {
@@ -304,6 +350,26 @@ export default function StudyPlanner() {
               <span className="text-xs font-semibold text-slate-500">
                 {filteredSessions.length} session{filteredSessions.length !== 1 ? 's' : ''} listed
               </span>
+              <button
+                onClick={() => handleGenerateAutoPlan(false)}
+                disabled={autoScheduling || schedulerPaused}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-700 text-xs font-semibold hover:bg-purple-100 disabled:opacity-50 transition"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> {autoScheduling ? 'Scheduling...' : 'Generate My Study Plan'}
+              </button>
+              <button
+                onClick={() => handleGenerateAutoPlan(true)}
+                disabled={autoScheduling || schedulerPaused}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 transition"
+              >
+                Refresh Adaptive Plan
+              </button>
+              <button
+                onClick={handleToggleSchedulerPause}
+                className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                {schedulerPaused ? 'Resume Auto' : 'Pause Auto'}
+              </button>
               <button
                 onClick={handleOpenCreateModal}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition"

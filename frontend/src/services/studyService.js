@@ -392,6 +392,26 @@ export const studyService = {
     return api.get(`/dashboard/activity?year=${year}&daily_goal_minutes=${dailyGoalMinutes}`);
   },
 
+  async generateAutoStudyPlan(horizonDays = 7) {
+    return api.post(`/study-plan/generate?horizon_days=${horizonDays}`);
+  },
+
+  async refreshAutoStudyPlan(horizonDays = 7) {
+    return api.post(`/study-plan/refresh?horizon_days=${horizonDays}`);
+  },
+
+  async getSchedulerPreferences() {
+    return api.get('/study-plan/preferences');
+  },
+
+  async updateSchedulerPreferences(prefs) {
+    return api.put('/study-plan/preferences', prefs);
+  },
+
+  async getReplanStatus() {
+    return api.get('/study-plan/status');
+  },
+
   async submitQuizAttempt(quizData, idempotencyKey = null) {
     // Generate a client UUID for every new quiz submission if not explicitly provided
     const key = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `quiz_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`);

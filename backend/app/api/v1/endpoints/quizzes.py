@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, Header, status, HTTPException
+from fastapi import APIRouter, Depends, Query, Header, status, HTTPException, BackgroundTasks
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -9,6 +9,7 @@ from app.api.deps import get_current_user
 from app.models.entities import User, Topic, Subject
 from app.schemas.entities import QuizAttemptCreate, QuizAttemptResponse
 from app.services.activity_service import activity_service
+from app.services.auto_scheduler import trigger_background_replan
 from app.services.gemini_quiz_service import gemini_quiz_service
 from app.agents.problem_generator import problem_generator
 from app.agents.schemas import TopicContext
@@ -190,6 +191,7 @@ async def generate_quiz_questions(
 )
 def record_quiz_attempt(
     attempt_in: QuizAttemptCreate,
+    background_tasks: BackgroundTasks,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", description="Optional client UUID for idempotent submission"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -202,7 +204,9 @@ def record_quiz_attempt(
     effective_key = idempotency_key or attempt_in.idempotency_key
     if effective_key:
         attempt_in.idempotency_key = effective_key
-    return activity_service.create_quiz_attempt(db, current_user.id, attempt_in)
+    res = activity_service.create_quiz_attempt(db, current_user.id, attempt_in)
+    background_tasks.add_task(trigger_background_replan, current_user.id, "quiz_submitted")
+    return res
 
 
 @router.get(

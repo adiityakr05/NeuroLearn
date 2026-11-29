@@ -8,6 +8,7 @@ from sqlalchemy import (
     Float,
     Boolean,
     DateTime,
+    JSON,
     ForeignKey,
     Index,
     UniqueConstraint,
@@ -35,6 +36,7 @@ class User(Base):
     semester: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    scheduler_preferences: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=get_utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=get_utc_now, onupdate=get_utc_now, nullable=False
