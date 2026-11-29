@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     dashboard,
     spaced_repetition,
     notifications,
+    agent_monitor,
 )
 
 api_router = APIRouter()
@@ -33,10 +34,12 @@ api_router.include_router(spaced_repetition.router, prefix="/spaced-repetition",
 api_router.include_router(recommendations.router, prefix="/recommendations", tags=["AI Recommendations"])
 api_router.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard"])
 api_router.include_router(notifications.router, prefix="/notifications", tags=["Notifications"])
+api_router.include_router(agent_monitor.router, prefix="/agents", tags=["Agent Monitor"])
 
 # Future domain routers will be registered here incrementally:
 # api_router.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard"])
 api_router.include_router(notifications.router, prefix="/notifications", tags=["Notifications"])
+api_router.include_router(agent_monitor.router, prefix="/agents", tags=["Agent Monitor"])
 # api_router.include_router(subjects.router, prefix="/subjects", tags=["Subjects"])
 # api_router.include_router(planner.router, prefix="/study-plan", tags=["Planner"])
 # api_router.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])

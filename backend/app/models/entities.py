@@ -285,5 +285,25 @@ class Recommendation(Base):
     subject: Mapped[Optional["Subject"]] = relationship("Subject", back_populates="recommendations")
     topic: Mapped[Optional["Topic"]] = relationship("Topic", back_populates="recommendations")
 
+
+class AgentExecution(Base):
+    __tablename__ = "agent_executions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workflow_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    agent_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    trigger_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="completed", nullable=False, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=get_utc_now, nullable=False)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    duration_ms: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    input_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    output_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_category: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    parent_execution_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+
     def __repr__(self) -> str:
         return f"<Recommendation id={self.id} type={self.type} status={self.status}>"

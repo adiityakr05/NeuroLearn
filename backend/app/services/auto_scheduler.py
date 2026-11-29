@@ -81,6 +81,19 @@ def trigger_background_replan(user_id: str, trigger_reason: str = "learning_even
                     gen_count,
                     coalesced_count,
                 )
+                from app.services.agent_monitor_service import agent_monitor_service
+                agent_monitor_service.record_execution(
+                    db=db,
+                    user_id=user_id,
+                    agent_name="AdaptiveScheduler",
+                    trigger_type=reason_summary,
+                    status="completed",
+                    duration_ms=duration_ms,
+                    input_summary=f"horizon_days=7, coalesced={coalesced_count}",
+                    output_summary=f"generated_count={gen_count}",
+                    started_at=start_dt,
+                    completed_at=end_dt,
+                )
             except Exception as exc:
                 end_dt = datetime.now(timezone.utc)
                 duration_ms = round((end_dt - start_dt).total_seconds() * 1000, 2)

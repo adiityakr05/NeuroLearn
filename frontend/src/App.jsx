@@ -18,6 +18,7 @@ const Subjects = lazy(() => import('./pages/Subjects'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const Recommendations = lazy(() => import('./pages/Recommendations'));
 const QuizPractice = lazy(() => import('./pages/QuizPractice'));
+const AgentMonitor = lazy(() => import('./pages/AgentMonitor'));
 
 function PageFallback() {
   return (
@@ -56,6 +57,7 @@ export default function App() {
               <Route path="practice" element={<QuizPractice />} />
               <Route path="analytics" element={<Analytics />} />
               <Route path="recommendations" element={<Recommendations />} />
+              <Route path="agent-monitor" element={<AgentMonitor />} />
             </Route>
 
             {/* Fallback route */}

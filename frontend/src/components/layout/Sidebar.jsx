@@ -21,6 +21,7 @@ const navItems = [
   { name: 'Subjects & Topics', path: '/subjects', icon: BookOpen },
   { name: 'Performance Analytics', path: '/analytics', icon: LineChart },
   { name: 'AI Recommendations', path: '/recommendations', icon: Sparkles, badge: '4 New' },
+  { name: 'Agent Monitor', path: '/agent-monitor', icon: BrainCircuit },
 ];
 
 export default function Sidebar({ isOpen, onClose }) {

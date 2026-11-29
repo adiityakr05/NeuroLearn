@@ -308,6 +308,14 @@ export const studyService = {
     return api.get('/recommendations/hub');
   },
 
+  async generateRecommendations(maxCount = 5) {
+    if (API_CONFIG.useMock.recommendations) {
+      return JSON.parse(JSON.stringify(mockRecommendationsHubData.performanceRecommendations || []));
+    }
+
+    return api.post(`/recommendations/generate?max_count=${maxCount}`);
+  },
+
   async acceptRecommendation(recId) {
     if (API_CONFIG.useMock.recommendations) {
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -410,6 +418,27 @@ export const studyService = {
 
   async getReplanStatus() {
     return api.get('/study-plan/status');
+  },
+
+  async getAgentOverview() {
+    return api.get('/agents/overview');
+  },
+
+  async getAgentNetwork() {
+    return api.get('/agents/network');
+  },
+
+  async getAgentExecutions(status = '') {
+    const q = status ? `?status=${status}` : '';
+    return api.get(`/agents/executions${q}`);
+  },
+
+  async getAgentIncidents() {
+    return api.get('/agents/incidents');
+  },
+
+  async getAgentInsights() {
+    return api.get('/agents/insights');
   },
 
   async submitQuizAttempt(quizData, idempotencyKey = null) {
